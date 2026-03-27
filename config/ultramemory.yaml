@@ -1,0 +1,23 @@
+﻿# UltraMemory Configuration for afala-taqilun
+# Using local Ollama for all inference - zero cloud dependency
+
+# Database
+db_path: C:\Users\atooz\.afala-taqilun\memory.db
+
+# LLM for fact extraction (Ollama gemma3)
+model: ollama/gemma3:latest
+
+# Local embeddings (sentence-transformers, runs on device)
+embedding_provider: local
+embedding_model: all-MiniLM-L6-v2
+embedding_dim: 384
+
+# API server (for 3D visualization UI)
+api_port: 8642
+api_host: 127.0.0.1
+
+# Logging
+log_level: info
+
+# Semantic dedup threshold
+dedup_threshold: 0.97

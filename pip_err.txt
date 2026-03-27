@@ -1,0 +1,4 @@
+  Running command git clone --filter=blob:none --quiet https://github.com/jared-goering/ultramemory.git 'C:\Users\atooz\AppData\Local\Temp\pip-req-build-cvgzwrdg'
+
+[notice] A new release of pip is available: 25.3 -> 26.0.1
+[notice] To update, run: python.exe -m pip install --upgrade pip

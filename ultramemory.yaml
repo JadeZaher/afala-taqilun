@@ -1,0 +1,12 @@
+﻿# UltraMemory Configuration for afala-taqilun
+# Using local Ollama for all inference
+
+db_path: C:\Users\atooz\.afala-taqilun\memory.db
+model: ollama/gemma3:latest
+embedding_provider: local
+embedding_model: all-MiniLM-L6-v2
+embedding_dim: 384
+api_port: 8642
+api_host: 127.0.0.1
+log_level: info
+dedup_threshold: 0.97

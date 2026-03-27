@@ -1,0 +1,7 @@
+# Core dependencies
+litellm>=1.0
+requests>=2.31
+pyyaml>=6.0
+
+# UltraMemory — local-first AI memory system
+ultramemory[local] @ git+https://github.com/jared-goering/ultramemory.git
