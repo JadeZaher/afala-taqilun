@@ -6,6 +6,10 @@ Provides methods to:
 - Search memories semantically
 - Track relationships between ideas over time
 - Build context for response composition
+
+NOTE (2026-04-03): ingest_text and search now prefer the HTTP API over the CLI.
+The CLI spawns a full Python process each time, which is extremely slow on this
+machine (~60s+ just to load dependencies). The API server keeps everything warm.
 """
 
 import json
@@ -54,9 +58,55 @@ class AgentMemory:
             headers["X-API-Key"] = self._api_key
         return headers
 
-    # ── CLI-based methods (work without running server) ────────────────────
+    def _api_available(self) -> bool:
+        """Quick check if the UltraMemory API server is reachable."""
+        import requests
+        try:
+            resp = requests.get(f"{self._api_base}/api/health", timeout=3)
+            return resp.status_code == 200
+        except Exception:
+            return False
+
+    # ── Unified methods (prefer API, fall back to CLI) ─────────────────────
 
     def ingest_text(self, text: str, session: str = "default", tags: list[str] | None = None) -> dict:
+        """Ingest text into memory. Prefers the HTTP API; falls back to CLI."""
+        # Try API first (fast — server keeps models warm)
+        try:
+            result = self.api_ingest(text, session=session)
+            if result.get("memories") or result.get("count", 0) > 0:
+                return {"success": True, "stdout": json.dumps(result), "stderr": ""}
+            # API returned but with no memories — still counts as success
+            return {"success": True, "stdout": json.dumps(result), "stderr": ""}
+        except Exception as api_err:
+            log.warning(f"  API ingest unavailable ({api_err}), falling back to CLI...")
+
+        # Fall back to CLI
+        return self._cli_ingest(text, session=session, tags=tags)
+
+    def search(self, query: str, top_k: int = 10, as_of: str | None = None) -> dict:
+        """Search memories. Prefers the HTTP API; falls back to CLI."""
+        # Try API first
+        try:
+            result = self.api_search(query, top_k=top_k, as_of=as_of)
+            # Format results as readable text for callers that expect stdout
+            lines = []
+            for r in result.get("results", []):
+                sim = r.get("similarity", 0)
+                content = r.get("content", "")
+                date = r.get("document_date", "")
+                lines.append(f"[{sim:.3f}] ({date}) {content}")
+            stdout = "\n".join(lines) if lines else ""
+            return {"success": True, "stdout": stdout, "stderr": ""}
+        except Exception as api_err:
+            log.warning(f"  API search unavailable ({api_err}), falling back to CLI...")
+
+        # Fall back to CLI
+        return self._cli_search(query, top_k=top_k, as_of=as_of)
+
+    # ── CLI-based methods (slow — spawns full Python process) ──────────────
+
+    def _cli_ingest(self, text: str, session: str = "default", tags: list[str] | None = None) -> dict:
         """Ingest text into memory using the UltraMemory CLI."""
         cmd = [
             _ultramemory_bin(), "ingest",
@@ -78,7 +128,7 @@ class AgentMemory:
             log.error(f"Memory ingest error: {e}")
             return {"success": False, "stdout": "", "stderr": str(e)}
 
-    def search(self, query: str, top_k: int = 10, as_of: str | None = None) -> dict:
+    def _cli_search(self, query: str, top_k: int = 10, as_of: str | None = None) -> dict:
         """Search memories using the UltraMemory CLI."""
         cmd = [
             _ultramemory_bin(), "search",
@@ -168,7 +218,7 @@ class AgentMemory:
         session = f"{platform}-{timestamp[:10]}"
         result = self.ingest_text(memory_text, session=session)
         if result.get("success"):
-            log.info(f"  Memory stored: {content[:80]}...")
+            log.info(f"  [Store] Comment memory saved")
         else:
             log.warning(f"  Memory store failed: {result.get('stderr', '')[:200]}")
         return result

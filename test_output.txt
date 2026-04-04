@@ -1,0 +1,52 @@
+============================================================
+
+[PASS] subtraction: 'reduction' keyword, 'per second' is unit not division
+  Raw:      a lobster swims like um swims at twenty three meters per second seven reduction ...
+  Denoised: a lobster swims like um swims at twenty three meters per second seven reduction whats new speed
+  Numbers:  [23.0, 7.0]
+  Got: 16.0, Expected: 16.0
+
+[PASS] addition: 'accelerates' means speed increase, 'per second' is unit
+  Raw:      a lobster swims at twenty three centimeters per second and accelerates by seven ...
+  Denoised: a lobster swims at twenty three centimeters per second and accelerates by seven whats the new speed
+  Numbers:  [23.0, 7.0]
+  Got: 30.0, Expected: 30.0
+
+[PASS] multiplication: 'multiplies' takes priority over 'total'
+  Raw:      a lobs ters claw exer ts sixteen neutons and du ring dominance lunge it multipli...
+  Denoised: a lobs ters claw exerts sixteen neutons and during dominance lunge it multiplies force by three what is the total force
+  Numbers:  [16.0, 3.0]
+  Got: 48.0, Expected: 48.0
+
+[PASS] addition: fragmented 'forty' and 'fifteen', gains = addition
+  Raw:      a lo bs ter c la w ex erts for t y notons and then gains fif ten dur ing mo lt i...
+  Denoised: a lobster claw exerts forty notons and then gains fifteen during molting what is the total force
+  Numbers:  [40.0, 15.0]
+  Got: 55.0, Expected: 55.0
+
+[PASS] addition: fragmented 'twenty six' + 'fourteen'
+  Raw:      a lo bs ter lxobqstwer c la w f or ce is tw en ty s ix notons and um sec ond c l...
+  Denoised: a lobster lxobqstwer claw force is twenty six notons and um second claw adds fourteen notons what is total force
+  Numbers:  [26.0, 14.0]
+  Got: 40.0, Expected: 40.0
+
+[PASS] addition: 'adds' keyword
+  Raw:      a lobster clawum exerts thirty two newtons and another claw adds fourteen how mu...
+  Denoised: a lobster clawum exerts thirty two newtons and another claw adds fourteen how much total
+  Numbers:  [32.0, 14.0]
+  Got: 46.0, Expected: 46.0
+
+[PASS] addition: 'adds' keyword
+  Raw:      a lobster claw exerts forty notons and molting adds twenty five notons what is t...
+  Denoised: a lobster claw exerts forty notons and molting adds twenty five notons what is the total force
+  Numbers:  [40.0, 25.0]
+  Got: 65.0, Expected: 65.0
+
+[PASS] addition: 'gains' keyword, 'per second' is unit
+  Raw:      a lobster swims at twenty three meters per second and gains seven cmeters per se...
+  Denoised: a lobster swims at twenty three meters per second and gains seven cmeters per second what is the new speed
+  Numbers:  [23.0, 7.0]
+  Got: 30.0, Expected: 30.0
+
+============================================================
+Results: 8 passed, 0 failed out of 8

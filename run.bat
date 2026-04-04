@@ -16,10 +16,10 @@ set ULTRAMEMORY_DB_PATH=C:\Users\atooz\.afala-taqilun\memory.db
 :: Add scripts to PATH
 set PATH=%PATH%;C:\Users\atooz\AppData\Roaming\Python\Python314\Scripts
 
-:: Launch daemon (1-hour interval = 3600s)
+:: Launch daemon (15-minute interval = 900s)
 cd /d C:\Users\atooz\Programming\afala-taqilun
 echo.
 echo  afala-taqilun — Will you not then reason?
-echo  Starting engagement daemon (1-hour intervals)...
+echo  Starting engagement daemon (15-minute intervals)...
 echo.
-python -m agent.daemon --interval 3600 %*
+python -m agent.daemon --interval 900 %*

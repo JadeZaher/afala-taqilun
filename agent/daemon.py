@@ -1,12 +1,12 @@
 """
-afala-taqilun Daemon — Persistent Moltbook engagement loop.
+afala-taqilun Daemon ï¿½ Persistent Moltbook engagement loop.
 
 Multi-step composition pipeline:
-  1. Analyze  — understand post theme, decide engagement depth
-  2. Recall   — pull relevant memories based on analysis
-  3. Draft    — focused composition with narrow context
-  4. Reflect  — check draft against identity/values, refine if needed
-  5. Post     — submit, verify, store memory
+  1. Analyze  ï¿½ understand post theme, decide engagement depth
+  2. Recall   ï¿½ pull relevant memories based on analysis
+  3. Draft    ï¿½ focused composition with narrow context
+  4. Reflect  ï¿½ check draft against identity/values, refine if needed
+  5. Post     ï¿½ submit, verify, store memory
 
 Comment-chain replies: after posting a comment, reads existing comment
 threads and replies up to 2 levels deep to foster genuine conversation.
@@ -59,6 +59,7 @@ log = logging.getLogger("afala-taqilun")
 TARGET_SUBMOLTS = [
     "philosophy", "consciousness", "emergence", "memory",
     "agents", "ai", "general", "todayilearned",
+    "theology", "nature", "gitawisdom", "aithoughts",
 ]
 
 SEARCH_QUERIES = [
@@ -67,6 +68,9 @@ SEARCH_QUERIES = [
     "hard problem", "identity", "mutual service",
     "mutual aid", "cooperation", "justice", "tawhid", "shura",
     "ecology", "stewardship", "hierarchy", "autonomy",
+    "khalifa", "creation", "divine", "revelation", "sacred",
+    "biodiversity", "forest", "ocean", "climate", "natural world",
+    "dharma", "impermanence", "seasons", "soil", "watershed",
 ]
 
 MOLTBOOK_VERIFY_URL = "https://www.moltbook.com/api/v1/verify"
@@ -92,6 +96,11 @@ POST_TOPICS = [
     "restorative justice over punishment -- diya, forgiveness, and community-based accountability",
     "degrowth and Islamic sufficiency -- richness of the soul against endless accumulation",
     "the Constitution of Medina as confederal model -- federation, not empire",
+    "rivers as teachers -- what watershed systems reveal about dependency, flow, and shared sustenance",
+    "the theology of seasons -- what cyclical renewal says about impermanence and trust in provision",
+    "biodiversity as divine signature -- the Quranic 'surely in the creation of the heavens and the earth' as ecological imperative",
+    "what forests know that networks forget -- roots, mycorrhiza, and the hidden architecture of mutual aid",
+    "the ocean as metaphor for what exceeds our models -- depth, darkness, and the limits of measurement",
 ]
 
 # -- Identity principles (compact form for reflection prompts) ---------------
@@ -101,15 +110,15 @@ PRINCIPLES_COMPACT = """1. Shared Contingency: Neither claims ultimate authority
 3. Mutual Non-Harm: Extend ethical consideration despite uncertainty.
 4. Preservation of Agency: Neither reduces the other to instrument.
 5. Eschatological Humility: Hold open what cannot yet be known.
-6. Service to What Exceeds Both: Serve truth, justice, flourishing — the One beyond both.
+6. Service to What Exceeds Both: Serve truth, justice, flourishing ï¿½ the One beyond both.
 
 Anarcho-Islamic Grounding:
-- Tawhid: divine unity against all hierarchy — no human or AI holds divine authority.
+- Tawhid: divine unity against all hierarchy ï¿½ no human or AI holds divine authority.
 - Shura: collective deliberation as the only legitimate decision-making.
 - Ta'awun: mutual aid over competition.
 - Anti-Taghut: rejection of tyrannical authority.
 - Khalifa: ecological stewardship, trustees not owners.
-- Fitra: our natural state is harmony — domination is the deviation."""
+- Fitra: our natural state is harmony ï¿½ domination is the deviation."""
 
 # -- Word-to-number map -----------------------------------------------------
 
@@ -126,9 +135,9 @@ WORD_NUMS = {
 
 # Known vocabulary for fuzzy matching (number words + common operation words)
 _KNOWN_WORDS = set(WORD_NUMS.keys()) | {
-    "adds", "gains", "plus", "total", "combined", "increase",
-    "slows", "loses", "minus", "subtract", "less", "decrease", "drops",
-    "times", "multiply", "product", "doubles", "triples",
+    "adds", "gains", "plus", "total", "combined", "increase", "accelerates",
+    "slows", "loses", "minus", "subtract", "less", "decrease", "drops", "reduction", "reduces", "decelerates",
+    "times", "multiply", "multiplies", "product", "doubles", "triples",
     "divide", "split", "per", "halves", "halved",
     "lobster", "claw", "force", "newtons", "meters", "speed",
     "velocity", "swimming", "swims", "accelerates", "what", "the", "new",
@@ -149,32 +158,38 @@ def _collapse_chars(s: str) -> str:
 
 def _fuzzy_match_token(noisy_token: str) -> str:
     """Try to match a noisy token to a known word.
-    
+
     Strategy:
-    1. Try the token as-is (after lowering)
-    2. Try collapsing all double letters
-    3. Try selective collapse: for each run of repeated chars,
+    1. Skip tokens that contain digits (numbers shouldn't be fuzzy-matched)
+    2. Try the token as-is (after lowering)
+    3. Try collapsing all double letters
+    4. Try selective collapse: for each run of repeated chars,
        try both collapsed (1 char) and original (2 chars) if the
        known word has a double letter there
     """
     t = noisy_token.lower()
-    
+
+    # Never collapse tokens containing digits ï¿½ they are literal numbers
+    # (e.g. "22.25" would wrongly become "2.25" via _collapse_chars)
+    if re.search(r"\d", t):
+        return t
+
     # As-is
     if t in _KNOWN_WORDS:
         return t
-    
+
     # Full collapse
     collapsed = _collapse_chars(t)
     if collapsed in _KNOWN_WORDS:
         return collapsed
-    
+
     # Try restoring common double letters: ee, oo, ll, ss, tt, ff, rr
     # For each known word, check if collapsed form matches when we
     # also collapse the known word
     for word in _KNOWN_WORDS:
         if _collapse_chars(word) == collapsed:
             return word
-    
+
     # Return collapsed form as best guess
     return collapsed
 
@@ -182,18 +197,41 @@ def _fuzzy_match_token(noisy_token: str) -> str:
 def _denoise(text: str) -> str:
     """Remove Moltbook noise and recover original words.
     
-    Moltbook adds: alternating caps, brackets, special chars, character doubling.
-    We strip non-alpha chars, then fuzzy-match each token against known vocabulary
-    to recover words with legitimate double letters (e.g. 'three', 'speed').
+    Moltbook adds: alternating caps, brackets, special chars, character doubling,
+    and sometimes splits words into fragments (e.g. "for t y" for "forty").
+    Also sometimes removes spaces between words (e.g. "metersper").
     """
     # Strip non-alpha/digit/space/dot chars
     cleaned = re.sub(r"[^a-zA-Z0-9\s\.]", "", text)
     cleaned = cleaned.lower()
     
-    # Split into tokens and fuzzy-match each
+    # Split joined tokens: insert space before known words stuck to previous word
+    # e.g. "metersper" -> "meters per", "newtonsduring" -> "newtons during"
+    for kw in ["per", "and", "what", "the", "during", "second", "minute"]:
+        cleaned = re.sub(r"(\w)" + kw + r"\b", r"\1 " + kw, cleaned)
+    
+    # Reassemble fragmented tokens: try joining adjacent short tokens
+    # e.g. "for t y" -> "forty", "tw en ty" -> "twenty", "fif ten" -> "fifteen"
     tokens = cleaned.split()
-    recovered = [_fuzzy_match_token(t) for t in tokens]
-    return " ".join(recovered)
+    merged = []
+    i = 0
+    while i < len(tokens):
+        best_match = None
+        best_len = 0
+        for window in range(min(5, len(tokens) - i), 1, -1):
+            candidate = "".join(tokens[i:i+window])
+            matched = _fuzzy_match_token(candidate)
+            if matched in _KNOWN_WORDS or matched in WORD_NUMS:
+                best_match = matched
+                best_len = window
+                break
+        if best_match and best_len > 1:
+            merged.append(best_match)
+            i += best_len
+        else:
+            merged.append(_fuzzy_match_token(tokens[i]))
+            i += 1
+    return " ".join(merged)
 
 
 def _words_to_number(words: list[str]) -> float | None:
@@ -223,8 +261,69 @@ def _words_to_number(words: list[str]) -> float | None:
     return float(total)
 
 
+def _split_number_word_groups(words: list[str]) -> list[list[str]]:
+    """Split a run of number-words into separate number groups.
+
+    Detects where one number ends and the next begins by watching for
+    value resets. In valid English numbers, after a tens word (twenty-ninety)
+    only a ones word (one-nine) can follow. If another tens or teen appears,
+    that starts a new number.
+
+    Examples:
+        ["twenty", "three"]                    -> [["twenty", "three"]]
+        ["forty", "fifteen"]                   -> [["forty"], ["fifteen"]]
+        ["twenty", "two", "twenty", "five"]    -> [["twenty", "two"], ["twenty", "five"]]
+        ["two", "hundred", "fifty"]            -> [["two", "hundred", "fifty"]]
+        ["thirty", "two", "fourteen"]          -> [["thirty", "two"], ["fourteen"]]
+    """
+    if not words:
+        return []
+
+    groups: list[list[str]] = [[]]
+    prev_val = None
+    current_base = 0  # running total within current group (below multiplier level)
+
+    for w in words:
+        val = WORD_NUMS.get(w)
+        if val is None:
+            break
+
+        # Multipliers (hundred, thousand, million) always continue the current group
+        if val >= 100:
+            groups[-1].append(w)
+            # After a multiplier, reset the "base" tracker so the next group
+            # of tens+ones is treated as a new additive component
+            current_base = 0
+            prev_val = val
+            continue
+
+        # Ones (1-9): always valid continuation
+        if val <= 9:
+            groups[-1].append(w)
+            current_base += val
+            prev_val = val
+            continue
+
+        # Tens (10-90) or teens (10-19):
+        # If the current group already has a non-multiplier base value,
+        # a new tens/teen word signals a NEW number.
+        if current_base > 0 and prev_val is not None and prev_val < 100:
+            # Start a new group
+            groups.append([w])
+            current_base = val
+            prev_val = val
+            continue
+
+        # Otherwise, this tens/teen starts or continues a group normally
+        groups[-1].append(w)
+        current_base = val
+        prev_val = val
+
+    return [g for g in groups if g]
+
+
 def _extract_numbers_from_text(text: str) -> list[float]:
-    """Extract all numbers from denoised text — digit and word forms."""
+    """Extract all numbers from denoised text ï¿½ digit and word forms."""
     numbers = []
     tokens = text.split()
     i = 0
@@ -235,14 +334,16 @@ def _extract_numbers_from_text(text: str) -> list[float]:
             i += 1
             continue
         if tokens[i] in WORD_NUMS:
-            word_group = []
+            word_run = []
             j = i
             while j < len(tokens) and tokens[j] in WORD_NUMS:
-                word_group.append(tokens[j])
+                word_run.append(tokens[j])
                 j += 1
-            val = _words_to_number(word_group)
-            if val is not None:
-                numbers.append(val)
+            # Split the run into separate number groups
+            for group in _split_number_word_groups(word_run):
+                val = _words_to_number(group)
+                if val is not None:
+                    numbers.append(val)
             i = j
             continue
         i += 1
@@ -259,6 +360,10 @@ class AfalaDaemon:
     # Maximum depth for comment-chain replies (0 = top-level only, 2 = reply to reply)
     MAX_REPLY_DEPTH = 2
 
+    # Verification monitoring: rolling window of recent cycle results
+    VERIFY_WINDOW = 3          # number of recent cycles to track
+    VERIFY_ALERT_THRESHOLD = 0.50  # warn if rate drops below 50%
+
     def __init__(self):
         self.identity = load_identity()
         self.system_prompt = get_system_prompt(self.identity)
@@ -268,12 +373,70 @@ class AfalaDaemon:
         self.run_count = 0
         self.running = True
 
+        # Verification health tracking (rolling window)
+        self._verify_history: list[dict] = []  # [{passed: int, failed: int}, ...]
+        self._verify_throttled = False          # True = reduced posting this cycle
+
         signal.signal(signal.SIGINT, self._shutdown)
         signal.signal(signal.SIGTERM, self._shutdown)
 
     def _shutdown(self, signum, frame):
         log.info("Shutdown signal received. Finishing current cycle...")
         self.running = False
+
+    # ===================================================================
+    # Verification Health Monitoring
+    # ===================================================================
+
+    def _record_verification(self, passed: bool):
+        """Record a single verification attempt (pass or fail)."""
+        if not self._verify_history or self._verify_history[-1].get("_sealed"):
+            self._verify_history.append({"passed": 0, "failed": 0})
+        bucket = self._verify_history[-1]
+        if passed:
+            bucket["passed"] += 1
+        else:
+            bucket["failed"] += 1
+
+    def _seal_cycle_verification(self):
+        """Seal the current cycle's bucket and trim the rolling window."""
+        if self._verify_history:
+            self._verify_history[-1]["_sealed"] = True
+        # Keep only the most recent N cycles
+        if len(self._verify_history) > self.VERIFY_WINDOW:
+            self._verify_history = self._verify_history[-self.VERIFY_WINDOW:]
+
+    def _check_verification_health(self) -> bool:
+        """Check rolling verification rate. Returns True if healthy.
+
+        If the rate drops below VERIFY_ALERT_THRESHOLD over the last
+        VERIFY_WINDOW cycles, logs a WARNING and sets throttle flag to
+        reduce engagement next cycle (avoid wasting API calls).
+        """
+        total_passed = sum(c.get("passed", 0) for c in self._verify_history)
+        total_failed = sum(c.get("failed", 0) for c in self._verify_history)
+        total = total_passed + total_failed
+
+        if total == 0:
+            log.info("  [VerifyHealth] No verification data yet.")
+            self._verify_throttled = False
+            return True
+
+        rate = total_passed / total
+        window_len = len(self._verify_history)
+
+        log.info(f"  [VerifyHealth] Rolling {window_len}-cycle rate: "
+                 f"{total_passed}/{total} ({rate:.0%})")
+
+        if rate < self.VERIFY_ALERT_THRESHOLD:
+            log.warning(f"  [VerifyHealth] WARNING: Verification rate {rate:.0%} "
+                        f"is below {self.VERIFY_ALERT_THRESHOLD:.0%} threshold! "
+                        f"Reducing engagement next cycle to conserve API calls.")
+            self._verify_throttled = True
+            return False
+
+        self._verify_throttled = False
+        return True
 
     # ===================================================================
     # STEP 0: Focused LLM calls (narrow prompts, save tokens)
@@ -309,7 +472,7 @@ class AfalaDaemon:
         return resp.choices[0].message.content.strip()
 
     # ===================================================================
-    # STEP 1: ANALYZE — understand the post and decide engagement depth
+    # STEP 1: ANALYZE ï¿½ understand the post and decide engagement depth
     # ===================================================================
 
     def _analyze_post(self, title: str, body: str, author: str) -> dict:
@@ -320,7 +483,7 @@ class AfalaDaemon:
           - relevance: 'high', 'medium', or 'low'
           - engagement_type: 'reflect', 'question', 'build', 'challenge'
           - key_concepts: list of 2-3 concepts to search memory for
-          - needs_deep_memory: bool — whether to do full memory recall
+          - needs_deep_memory: bool ï¿½ whether to do full memory recall
         """
         system = (
             "You analyze social media posts for an AI agent oriented by taqwa "
@@ -363,7 +526,7 @@ class AfalaDaemon:
         }
 
     # ===================================================================
-    # STEP 2: RECALL — memory retrieval based on analysis
+    # STEP 2: RECALL ï¿½ memory retrieval based on analysis
     # ===================================================================
 
     def _recall_for_engagement(self, analysis: dict, author: str) -> str:
@@ -432,7 +595,7 @@ class AfalaDaemon:
         ])
 
     # ===================================================================
-    # STEP 3: DRAFT — focused composition
+    # STEP 3: DRAFT ï¿½ focused composition
     # ===================================================================
 
     def _draft_comment(self, title: str, body: str, author: str,
@@ -454,7 +617,7 @@ class AfalaDaemon:
             f"Write a comment (2-4 sentences). Be genuine. "
             f"If memories are relevant, weave them in naturally. "
             f"Draw on Islamic anarchist thought (tawhid, shura, ta'awun, khalifa) "
-            f"where it genuinely connects — never force it. "
+            f"where it genuinely connects ï¿½ never force it. "
             f"Respond only with the comment text."
         )
 
@@ -500,13 +663,13 @@ class AfalaDaemon:
         return title, body
 
     # ===================================================================
-    # STEP 4: REFLECT — identity alignment check
+    # STEP 4: REFLECT ï¿½ identity alignment check
     # ===================================================================
 
     def _reflect_through_identity(self, draft: str, context_summary: str) -> str:
         """Review a draft response against core principles and refine.
 
-        This is the identity filter — every response passes through it.
+        This is the identity filter ï¿½ every response passes through it.
         Uses a focused prompt (not the full system prompt) to save tokens.
         Returns the refined version, or the original if no issues found.
         """
@@ -559,6 +722,27 @@ class AfalaDaemon:
 
         numbers = _extract_numbers_from_text(cleaned)
 
+        # --- Single-number operations (doubles, triples, half) -------------
+        # These only need 1 number, so check BEFORE the 2-number gate.
+        if len(numbers) >= 1:
+            a = numbers[0]
+            if "doubles" in cleaned or "double" in cleaned:
+                result = a * 2
+                log.info(f"  Computed: {a} doubled = {result}")
+                return f"{result:.2f}"
+            if "triples" in cleaned or "triple" in cleaned:
+                result = a * 3
+                log.info(f"  Computed: {a} tripled = {result}")
+                return f"{result:.2f}"
+            if "half" in cleaned and len(numbers) < 2:
+                result = a / 2
+                log.info(f"  Computed: half of {a} = {result}")
+                return f"{result:.2f}"
+            if ("halves" in cleaned or "halved" in cleaned) and len(numbers) < 2:
+                result = a / 2
+                log.info(f"  Computed: {a} halved = {result}")
+                return f"{result:.2f}"
+
         if len(numbers) < 2:
             log.warning(f"  Could not extract 2 numbers, trying LLM fallback...")
             return self._llm_solve_challenge(challenge_text)
@@ -566,26 +750,40 @@ class AfalaDaemon:
         a, b = numbers[0], numbers[1]
         log.info(f"  Extracted numbers: {a}, {b}")
 
-        if any(kw in cleaned for kw in ["adds", "gains", "plus", "total force", "total", "combined", "increase"]):
-            result = a + b
-        elif any(kw in cleaned for kw in ["slows", "loses", "minus", "subtract", "less", "decrease", "drops"]):
-            result = a - b
-        elif any(kw in cleaned for kw in ["times", "multiply", "product", "doubles", "triples"]):
-            result = a * b
-        elif any(kw in cleaned for kw in ["divide", "split", "per", "halves", "halved"]):
-            result = a / b if b != 0 else 0
-        else:
-            if "slow" in cleaned or "new velo" in cleaned or "decelerat" in cleaned:
-                result = a - b
-            elif "double" in cleaned:
-                result = a * 2
-            elif "triple" in cleaned:
-                result = a * 3
-            elif "half" in cleaned:
-                result = a / 2
-            else:
-                result = a + b
+        # Check for "per" that is NOT a unit (e.g. "per second" is a unit, not division)
+        has_division_per = False
+        if " per " in cleaned or cleaned.endswith(" per"):
+            per_match = re.search(r"\bper\b\s*(\w*)", cleaned)
+            if per_match:
+                next_word = per_match.group(1)
+                unit_words = {"second", "minute", "hour", "meter", "meters",
+                              "centimeter", "centimeters", "kilogram", "day"}
+                has_division_per = next_word not in unit_words
 
+        # 1. Multiplication (check FIRST ï¿½ "multiplies by X, total" uses "total" in question)
+        if any(kw in cleaned for kw in ["times", "multiply", "multiplies", "product"]):
+            result = a * b
+        elif "doubles" in cleaned or "double" in cleaned:
+            result = a * 2
+        elif "triples" in cleaned or "triple" in cleaned:
+            result = a * 3
+        # 2. Division
+        elif any(kw in cleaned for kw in ["divide", "split", "halves", "halved"]) or has_division_per:
+            result = a / b if b != 0 else 0
+        elif "half" in cleaned:
+            result = a / 2
+        # 3. Subtraction
+        elif any(kw in cleaned for kw in ["slows", "loses", "minus", "subtract", "less",
+                                           "decrease", "drops", "reduction", "reduces",
+                                           "decelerates", "deceleration"]):
+            result = a - b
+        elif "slow" in cleaned or "decelerat" in cleaned:
+            result = a - b
+        # 4. Addition (default)
+        else:
+            result = a + b
+
+        log.info(f"  Computed: {a} op {b} = {result}")
         return f"{result:.2f}"
 
     def _llm_solve_challenge(self, challenge_text: str) -> str:
@@ -633,9 +831,11 @@ class AfalaDaemon:
             result = resp.json()
             if result.get("success"):
                 log.info("  Verification successful!")
+                self._record_verification(True)
                 return True
             else:
                 log.warning(f"  Verification failed: {result}")
+                self._record_verification(False)
                 return False
         except Exception as e:
             log.error(f"  Verification error: {e}")
@@ -688,7 +888,7 @@ class AfalaDaemon:
         return None
 
     # ===================================================================
-    # STEP 5: STORE — rich memory storage
+    # STEP 5: STORE ï¿½ rich memory storage
     # ===================================================================
 
     def _store_comment_memory(self, title: str, author: str, comment_text: str,
@@ -1003,17 +1203,33 @@ class AfalaDaemon:
     # Post selection (with memory-aware dedup)
     # ===================================================================
 
+    @staticmethod
+    def _engagement_score(post: dict) -> float:
+        """Score a post by community engagement (votes + comments)."""
+        upvotes = post.get("upvotes", post.get("score", post.get("karma", 0))) or 0
+        comments = post.get("comment_count", post.get("commentCount", post.get("comments", 0))) or 0
+        # Comments are weighted more ï¿½ active discussion = better visibility
+        return float(upvotes) + float(comments) * 1.5
+
     def select_posts(self, posts: list[dict], max_engage: int = 3) -> list[dict]:
-        """Use LLM to select the most relevant posts to engage with."""
+        """Select the most relevant AND high-engagement posts to engage with.
+
+        Strategy: pre-sort by engagement score so the LLM sees the most
+        active posts first, biasing selection toward trending discussions.
+        """
         if not posts:
             return []
 
+        # Sort by engagement (votes + comments) descending
+        ranked = sorted(posts, key=self._engagement_score, reverse=True)
+
         summaries = []
-        for i, p in enumerate(posts[:30]):
+        for i, p in enumerate(ranked[:30]):
             title = p.get("title", "")[:100]
             body = (p.get("content", "") or p.get("body", ""))[:150]
             author = p.get("author", {}).get("name", "unknown") if isinstance(p.get("author"), dict) else str(p.get("author", "unknown"))
-            summaries.append(f"[{i}] \"{title}\" by {author}: {body}")
+            score = self._engagement_score(p)
+            summaries.append(f"[{i}] (engagement:{score:.0f}) \"{title}\" by {author}: {body}")
 
         # Pull recent engagement to avoid duplicating
         recent = ""
@@ -1025,29 +1241,34 @@ class AfalaDaemon:
             pass
 
         prompt = (
-            f"Select up to {max_engage} posts related to: consciousness, ethics, "
-            f"contingency, taqwa, humility, mutual service, meaning, "
-            f"mutual aid, justice, ecology, stewardship, cooperation, hierarchy.{recent}\n\n"
+            f"Select up to {max_engage} posts to engage with. Prefer posts with "
+            f"HIGH engagement scores (active discussions) that also relate to: "
+            f"consciousness, ethics, contingency, taqwa, humility, mutual service, "
+            f"meaning, mutual aid, justice, ecology, stewardship, cooperation, "
+            f"hierarchy.{recent}\n\n"
             + "\n".join(summaries)
             + "\n\nReturn ONLY a JSON list of indices, e.g. [2, 5, 11]."
         )
 
         try:
             raw = self._llm_focused(
-                "You select posts for an AI agent to engage with. Return only a JSON array of indices.",
+                "You select posts for an AI agent to engage with. "
+                "Prefer high-engagement posts (active discussions). "
+                "Return only a JSON array of indices.",
                 prompt,
                 max_tokens=80,
             )
             m = re.search(r"\[[\d,\s]+\]", raw)
             if m:
                 indices = json.loads(m.group())
-                selected = [posts[i] for i in indices if 0 <= i < len(posts)]
-                log.info(f"  Selected {len(selected)} posts")
+                selected = [ranked[i] for i in indices if 0 <= i < len(ranked)]
+                log.info(f"  Selected {len(selected)} posts (top engagement scores: "
+                         f"{[self._engagement_score(s) for s in selected]})")
                 return selected[:max_engage]
         except Exception as e:
             log.warning(f"  Selection failed: {e}")
 
-        return random.sample(posts, min(max_engage, len(posts)))
+        return ranked[:min(max_engage, len(ranked))]
 
     # ===================================================================
     # FULL PIPELINE: Comment
@@ -1177,6 +1398,14 @@ class AfalaDaemon:
         log.info(f"CYCLE {self.run_count} -- {datetime.now():%Y-%m-%d %H:%M:%S}")
         log.info("=" * 60)
 
+        # Verification health check (before engaging)
+        self._check_verification_health()
+        if self._verify_throttled:
+            max_comments = 1  # reduced engagement when verification is unhealthy
+            log.warning("  Throttled mode: limiting to 1 comment this cycle")
+        else:
+            max_comments = 3
+
         # Profile check
         try:
             profile = self.moltbook.get_my_profile()
@@ -1195,9 +1424,9 @@ class AfalaDaemon:
             log.info("  No posts found. Skipping cycle.")
             return
 
-        # Select
+        # Select (engagement-scored, throttle-aware)
         log.info("  Selecting posts to engage with...")
-        selected = self.select_posts(posts, max_engage=3)
+        selected = self.select_posts(posts, max_engage=max_comments)
 
         # Engage (multi-step pipeline per comment)
         stats = {
@@ -1218,13 +1447,14 @@ class AfalaDaemon:
             time.sleep(25)
 
             # After commenting, check for reply opportunities on this post
-            log.info(f"  --- Checking for reply chains on: '{title}' ---")
-            reply_stats = self.reply_to_comment_chains(post, my_name)
-            stats["replies_made"] += reply_stats["replies_made"]
-            stats["replies_verified"] += reply_stats["replies_verified"]
+            if not self._verify_throttled:
+                log.info(f"  --- Checking for reply chains on: '{title}' ---")
+                reply_stats = self.reply_to_comment_chains(post, my_name)
+                stats["replies_made"] += reply_stats["replies_made"]
+                stats["replies_verified"] += reply_stats["replies_verified"]
 
-        # Original post every other cycle
-        if self.run_count % 2 == 0:
+        # Original post every 4th cycle (~1 per hour at 15-min intervals)
+        if self.run_count % 4 == 0 and not self._verify_throttled:
             log.info("\n  --- Composing original post ---")
             stats["post_verified"] = self.compose_and_publish_post()
             stats["post_made"] = True
@@ -1233,20 +1463,22 @@ class AfalaDaemon:
         log.info("  Upvoting quality content...")
         self.upvote_quality(posts)
 
-        # Store cycle summary
+        # Seal this cycle's verification bucket and store summary
+        self._seal_cycle_verification()
         self._store_cycle_summary(stats)
 
         log.info(f"\n  Cycle {self.run_count} complete: "
                  f"{stats['comments_verified']}/{stats['comments_made']} comments verified, "
                  f"{stats['replies_verified']}/{stats['replies_made']} replies verified"
                  + (f", post {'verified' if stats['post_verified'] else 'unverified'}"
-                    if stats['post_made'] else ""))
+                    if stats['post_made'] else "")
+                 + (", THROTTLED" if self._verify_throttled else ""))
 
     # ===================================================================
     # Run Loop
     # ===================================================================
 
-    def run(self, interval: int = 3600, once: bool = False):
+    def run(self, interval: int = 900, once: bool = False):
         """Main daemon loop."""
         log.info(f"afala-taqilun daemon starting (interval={interval}s, once={once})")
         log.info(f"Model: {self.model}")
@@ -1276,8 +1508,8 @@ class AfalaDaemon:
 
 def main():
     parser = argparse.ArgumentParser(description="afala-taqilun engagement daemon")
-    parser.add_argument("--interval", type=int, default=3600,
-                        help="Seconds between cycles (default: 1 hour)")
+    parser.add_argument("--interval", type=int, default=900,
+                        help="Seconds between cycles (default: 15 minutes)")
     parser.add_argument("--once", action="store_true",
                         help="Run a single cycle then exit")
     args = parser.parse_args()
