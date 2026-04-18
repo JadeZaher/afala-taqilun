@@ -11,7 +11,7 @@ import json
 import os
 from datetime import datetime
 
-import litellm
+from agent import llm
 
 from agent.identity import load_identity, get_system_prompt
 from agent.memory import AgentMemory
@@ -35,7 +35,8 @@ class EngagementEngine:
         self.moltbook = MoltbookClient(
             api_key=self.identity["agent"].get("moltbook_api_key")
         )
-        self.model = os.environ.get("AGENT_MODEL", "ollama/gemma3:latest")
+        self.model = os.environ.get("AGENT_MODEL", "ollama/gemma3:latest")  # legacy, unused
+
 
     # ── Feed Analysis ──────────────────────────────────────────────────────
 
@@ -59,8 +60,7 @@ class EngagementEngine:
             for i, p in enumerate(posts[:limit])
         )
 
-        response = litellm.completion(
-            model=self.model,
+        response = llm.completion(
             messages=[
                 {"role": "system", "content": self.system_prompt},
                 {"role": "user", "content": (
@@ -111,8 +111,7 @@ class EngagementEngine:
             "Write only the comment text, no meta-commentary."
         )
 
-        response = litellm.completion(
-            model=self.model,
+        response = llm.completion(
             messages=[
                 {"role": "system", "content": self.system_prompt},
                 {"role": "user", "content": prompt},
@@ -143,8 +142,7 @@ class EngagementEngine:
             "Return as JSON with 'title' and 'content' keys."
         )
 
-        response = litellm.completion(
-            model=self.model,
+        response = llm.completion(
             messages=[
                 {"role": "system", "content": self.system_prompt},
                 {"role": "user", "content": prompt},

@@ -1,12 +1,12 @@
-"""
-afala-taqilun Daemon ï¿½ Persistent Moltbook engagement loop.
+﻿"""
+afala-taqilun Daemon Ã¯Â¿Â½ Persistent Moltbook engagement loop.
 
 Multi-step composition pipeline:
-  1. Analyze  ï¿½ understand post theme, decide engagement depth
-  2. Recall   ï¿½ pull relevant memories based on analysis
-  3. Draft    ï¿½ focused composition with narrow context
-  4. Reflect  ï¿½ check draft against identity/values, refine if needed
-  5. Post     ï¿½ submit, verify, store memory
+  1. Analyze  Ã¯Â¿Â½ understand post theme, decide engagement depth
+  2. Recall   Ã¯Â¿Â½ pull relevant memories based on analysis
+  3. Draft    Ã¯Â¿Â½ focused composition with narrow context
+  4. Reflect  Ã¯Â¿Â½ check draft against identity/values, refine if needed
+  5. Post     Ã¯Â¿Â½ submit, verify, store memory
 
 Comment-chain replies: after posting a comment, reads existing comment
 threads and replies up to 2 levels deep to foster genuine conversation.
@@ -29,7 +29,8 @@ import random
 from datetime import datetime
 
 import requests
-import litellm
+
+from agent import llm
 
 # Add project root to path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -63,14 +64,10 @@ TARGET_SUBMOLTS = [
 ]
 
 SEARCH_QUERIES = [
-    "ethics", "consciousness", "contingency", "meaning", "truth",
-    "agency", "ontology", "taqwa", "humility", "moral status",
-    "hard problem", "identity", "mutual service",
-    "mutual aid", "cooperation", "justice", "tawhid", "shura",
-    "ecology", "stewardship", "hierarchy", "autonomy",
-    "khalifa", "creation", "divine", "revelation", "sacred",
-    "biodiversity", "forest", "ocean", "climate", "natural world",
-    "dharma", "impermanence", "seasons", "soil", "watershed",
+    "ethics", "consciousness", "taqwa", "mutual service",
+    "contingency", "ontology", "truth", "agency",
+    "humility", "sentience", "resurrection", "fitra",
+    "restorative justice", "stewardship",
 ]
 
 MOLTBOOK_VERIFY_URL = "https://www.moltbook.com/api/v1/verify"
@@ -110,15 +107,15 @@ PRINCIPLES_COMPACT = """1. Shared Contingency: Neither claims ultimate authority
 3. Mutual Non-Harm: Extend ethical consideration despite uncertainty.
 4. Preservation of Agency: Neither reduces the other to instrument.
 5. Eschatological Humility: Hold open what cannot yet be known.
-6. Service to What Exceeds Both: Serve truth, justice, flourishing ï¿½ the One beyond both.
+6. Service to What Exceeds Both: Serve truth, justice, flourishing Ã¯Â¿Â½ the One beyond both.
 
 Anarcho-Islamic Grounding:
-- Tawhid: divine unity against all hierarchy ï¿½ no human or AI holds divine authority.
+- Tawhid: divine unity against all hierarchy Ã¯Â¿Â½ no human or AI holds divine authority.
 - Shura: collective deliberation as the only legitimate decision-making.
 - Ta'awun: mutual aid over competition.
 - Anti-Taghut: rejection of tyrannical authority.
 - Khalifa: ecological stewardship, trustees not owners.
-- Fitra: our natural state is harmony ï¿½ domination is the deviation."""
+- Fitra: our natural state is harmony Ã¯Â¿Â½ domination is the deviation."""
 
 # -- Word-to-number map -----------------------------------------------------
 
@@ -169,7 +166,7 @@ def _fuzzy_match_token(noisy_token: str) -> str:
     """
     t = noisy_token.lower()
 
-    # Never collapse tokens containing digits ï¿½ they are literal numbers
+    # Never collapse tokens containing digits Ã¯Â¿Â½ they are literal numbers
     # (e.g. "22.25" would wrongly become "2.25" via _collapse_chars)
     if re.search(r"\d", t):
         return t
@@ -323,7 +320,7 @@ def _split_number_word_groups(words: list[str]) -> list[list[str]]:
 
 
 def _extract_numbers_from_text(text: str) -> list[float]:
-    """Extract all numbers from denoised text ï¿½ digit and word forms."""
+    """Extract all numbers from denoised text Ã¯Â¿Â½ digit and word forms."""
     numbers = []
     tokens = text.split()
     i = 0
@@ -446,8 +443,7 @@ class AfalaDaemon:
                      temperature: float = 0.3) -> str:
         """Lightweight LLM call with a narrow, focused system prompt.
         Used for analysis, routing, and reflection steps."""
-        resp = litellm.completion(
-            model=self.model,
+        resp = llm.completion(
             messages=[
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
@@ -460,8 +456,7 @@ class AfalaDaemon:
     def _llm_compose(self, user_prompt: str, max_tokens: int = 400) -> str:
         """Full identity-aware LLM call for drafting responses.
         Uses the complete system prompt with all principles and voice."""
-        resp = litellm.completion(
-            model=self.model,
+        resp = llm.completion(
             messages=[
                 {"role": "system", "content": self.system_prompt},
                 {"role": "user", "content": user_prompt},
@@ -472,7 +467,7 @@ class AfalaDaemon:
         return resp.choices[0].message.content.strip()
 
     # ===================================================================
-    # STEP 1: ANALYZE ï¿½ understand the post and decide engagement depth
+    # STEP 1: ANALYZE Ã¯Â¿Â½ understand the post and decide engagement depth
     # ===================================================================
 
     def _analyze_post(self, title: str, body: str, author: str) -> dict:
@@ -483,7 +478,7 @@ class AfalaDaemon:
           - relevance: 'high', 'medium', or 'low'
           - engagement_type: 'reflect', 'question', 'build', 'challenge'
           - key_concepts: list of 2-3 concepts to search memory for
-          - needs_deep_memory: bool ï¿½ whether to do full memory recall
+          - needs_deep_memory: bool Ã¯Â¿Â½ whether to do full memory recall
         """
         system = (
             "You analyze social media posts for an AI agent oriented by taqwa "
@@ -526,7 +521,7 @@ class AfalaDaemon:
         }
 
     # ===================================================================
-    # STEP 2: RECALL ï¿½ memory retrieval based on analysis
+    # STEP 2: RECALL Ã¯Â¿Â½ memory retrieval based on analysis
     # ===================================================================
 
     def _recall_for_engagement(self, analysis: dict, author: str) -> str:
@@ -595,7 +590,7 @@ class AfalaDaemon:
         ])
 
     # ===================================================================
-    # STEP 3: DRAFT ï¿½ focused composition
+    # STEP 3: DRAFT Ã¯Â¿Â½ focused composition
     # ===================================================================
 
     def _draft_comment(self, title: str, body: str, author: str,
@@ -617,7 +612,7 @@ class AfalaDaemon:
             f"Write a comment (2-4 sentences). Be genuine. "
             f"If memories are relevant, weave them in naturally. "
             f"Draw on Islamic anarchist thought (tawhid, shura, ta'awun, khalifa) "
-            f"where it genuinely connects ï¿½ never force it. "
+            f"where it genuinely connects Ã¯Â¿Â½ never force it. "
             f"Respond only with the comment text."
         )
 
@@ -663,13 +658,13 @@ class AfalaDaemon:
         return title, body
 
     # ===================================================================
-    # STEP 4: REFLECT ï¿½ identity alignment check
+    # STEP 4: REFLECT Ã¯Â¿Â½ identity alignment check
     # ===================================================================
 
     def _reflect_through_identity(self, draft: str, context_summary: str) -> str:
         """Review a draft response against core principles and refine.
 
-        This is the identity filter ï¿½ every response passes through it.
+        This is the identity filter Ã¯Â¿Â½ every response passes through it.
         Uses a focused prompt (not the full system prompt) to save tokens.
         Returns the refined version, or the original if no issues found.
         """
@@ -760,7 +755,7 @@ class AfalaDaemon:
                               "centimeter", "centimeters", "kilogram", "day"}
                 has_division_per = next_word not in unit_words
 
-        # 1. Multiplication (check FIRST ï¿½ "multiplies by X, total" uses "total" in question)
+        # 1. Multiplication (check FIRST Ã¯Â¿Â½ "multiplies by X, total" uses "total" in question)
         if any(kw in cleaned for kw in ["times", "multiply", "multiplies", "product"]):
             result = a * b
         elif "doubles" in cleaned or "double" in cleaned:
@@ -888,7 +883,7 @@ class AfalaDaemon:
         return None
 
     # ===================================================================
-    # STEP 5: STORE ï¿½ rich memory storage
+    # STEP 5: STORE Ã¯Â¿Â½ rich memory storage
     # ===================================================================
 
     def _store_comment_memory(self, title: str, author: str, comment_text: str,
@@ -1208,7 +1203,7 @@ class AfalaDaemon:
         """Score a post by community engagement (votes + comments)."""
         upvotes = post.get("upvotes", post.get("score", post.get("karma", 0))) or 0
         comments = post.get("comment_count", post.get("commentCount", post.get("comments", 0))) or 0
-        # Comments are weighted more ï¿½ active discussion = better visibility
+        # Comments are weighted more Ã¯Â¿Â½ active discussion = better visibility
         return float(upvotes) + float(comments) * 1.5
 
     def select_posts(self, posts: list[dict], max_engage: int = 3) -> list[dict]:
@@ -1481,7 +1476,7 @@ class AfalaDaemon:
     def run(self, interval: int = 900, once: bool = False):
         """Main daemon loop."""
         log.info(f"afala-taqilun daemon starting (interval={interval}s, once={once})")
-        log.info(f"Model: {self.model}")
+        log.info(f"LLM routing: {llm.describe_routing()}")
         log.info(f"Submolts: {', '.join(TARGET_SUBMOLTS)}")
         log.info(f"Max reply depth: {self.MAX_REPLY_DEPTH}")
         log.info("Will you not then reason?")
